@@ -1,0 +1,147 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:bundeszone/screens/bundeszone_shell.dart';
+import 'package:bundeszone/services/image_capture_service.dart';
+import 'package:bundeszone/services/openliga_db_service.dart';
+import 'package:bundeszone/services/profile_photo_store.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
+
+  testWidgets('navega por Inicio, Partidos, Clasificación y Favoritos', (
+    tester,
+  ) async {
+    final service = OpenLigaDbService(
+      client: MockClient((request) async {
+        if (request.url == OpenLigaDbService.standingsEndpoint) {
+          return http.Response(
+            jsonEncode([_standing]),
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response(
+          jsonEncode([_match]),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: BundesZoneShell(
+          service: service,
+          cameraService: _CameraStub(),
+          photoStore: _PhotoStoreStub(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Fútbol alemán,\nen un solo lugar'), findsOneWidget);
+
+    await tester.tap(find.text('Partidos').last);
+    await tester.pumpAndSettle();
+    expect(find.text('EXPLORADOR DE PARTIDOS'), findsOneWidget);
+
+    await tester.tap(find.text('Clasificación').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Clasificación'), findsWidgets);
+    expect(find.text('FC Bayern München'), findsOneWidget);
+
+    await tester.tap(find.text('Favoritos').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Fotografía de perfil'), findsOneWidget);
+    expect(find.text('Equipos favoritos'), findsOneWidget);
+  });
+
+  testWidgets('perfil explica la denegación y mantiene la pantalla activa', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final service = OpenLigaDbService(
+      client: MockClient((_) async => http.Response('[]', 200)),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BundesZoneShell(
+          service: service,
+          cameraService: _CameraStub(permission: CameraPermissionResult.denied),
+          photoStore: _PhotoStoreStub(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Favoritos').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tomar foto'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Se denegó el permiso'), findsOneWidget);
+    expect(find.text('Equipos favoritos'), findsOneWidget);
+  });
+}
+
+final _standing = <String, dynamic>{
+  'teamInfoId': 40,
+  'teamName': 'FC Bayern München',
+  'teamIconUrl': '',
+  'points': 26,
+  'opponentGoals': 10,
+  'goals': 31,
+  'matches': 12,
+  'won': 7,
+  'lost': 0,
+  'draw': 5,
+  'goalDiff': 21,
+};
+
+final _match = <String, dynamic>{
+  'matchID': 1234,
+  'matchDateTimeUTC': '2030-01-01T16:30:00Z',
+  'leagueName': '1. Fußball-Bundesliga 2026/2027',
+  'leagueSeason': 2026,
+  'matchIsFinished': false,
+  'group': {'groupName': '1. Spieltag'},
+  'team1': {
+    'teamId': 40,
+    'teamName': 'FC Bayern München',
+    'shortName': 'Bayern',
+  },
+  'team2': {
+    'teamId': 6,
+    'teamName': 'Bayer 04 Leverkusen',
+    'shortName': 'Leverkusen',
+  },
+  'matchResults': [],
+};
+
+class _CameraStub implements ImageCaptureService {
+  _CameraStub({this.permission = CameraPermissionResult.granted});
+  final CameraPermissionResult permission;
+  @override
+  Future<CameraPermissionResult> requestCameraPermission() async => permission;
+  @override
+  Future<XFile?> takePhoto() async => null;
+  @override
+  Future<XFile?> pickFromGallery() async => null;
+  @override
+  Future<XFile?> retrieveLostImage() async => null;
+  @override
+  Future<bool> openApplicationSettings() async => true;
+}
+
+class _PhotoStoreStub implements ProfilePhotoStore {
+  @override
+  Future<File?> load() async => null;
+  @override
+  Future<File> save(XFile photo) async => File(photo.path);
+}

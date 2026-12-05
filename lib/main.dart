@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'screens/matches_page.dart';
+import 'screens/bundeszone_shell.dart';
 
 void main() {
   runApp(const BundesZoneApp());
@@ -55,7 +55,7 @@ class BundesZoneApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const MatchesPage(),
+      home: const BundesZoneShell(),
     );
   }
 }

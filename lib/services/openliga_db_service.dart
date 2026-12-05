@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../models/league_match.dart';
+import '../models/league_standing.dart';
 import '../models/team_crest_catalog.dart';
 
 class MatchApiException implements Exception {
@@ -77,6 +78,52 @@ class OpenLigaDbService {
 
   Future<TeamCrestCatalog> fetchTeamCrestCatalog() {
     return _crestCatalogRequest ??= _requestTeamCrestCatalog();
+  }
+
+  Future<List<LeagueStanding>> fetchStandings() async {
+    late final http.Response response;
+    try {
+      response = await _client
+          .get(standingsEndpoint, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const MatchApiException(
+        'La consulta de clasificación tardó demasiado.',
+      );
+    } on SocketException {
+      throw const MatchApiException(
+        'No hay conexión para consultar la clasificación.',
+      );
+    } on http.ClientException {
+      throw const MatchApiException('No se pudo conectar con OpenLigaDB.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw MatchApiException(
+        'OpenLigaDB respondió con el código ${response.statusCode}.',
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! List) {
+        throw const FormatException('La respuesta no es una lista.');
+      }
+      return [
+        for (var i = 0; i < decoded.length; i++)
+          if (decoded[i] is Map)
+            LeagueStanding.fromJson(
+              Map<String, dynamic>.from(decoded[i] as Map),
+              i,
+            ),
+      ];
+    } on FormatException {
+      throw const MatchApiException(
+        'La clasificación recibida no tiene el formato esperado.',
+      );
+    } on TypeError {
+      throw const MatchApiException(
+        'No se pudo interpretar la clasificación de OpenLigaDB.',
+      );
+    }
   }
 
   Future<TeamCrestCatalog> _requestTeamCrestCatalog() async {
