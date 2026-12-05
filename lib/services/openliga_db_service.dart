@@ -1,0 +1,110 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import '../models/league_match.dart';
+import '../models/team_crest_catalog.dart';
+
+class MatchApiException implements Exception {
+  const MatchApiException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class OpenLigaDbService {
+  OpenLigaDbService({http.Client? client}) : _client = client ?? http.Client();
+
+  static final Uri endpoint = Uri.parse(
+    'https://api.openligadb.de/getmatchdata/bl1/2026',
+  );
+  static final Uri standingsEndpoint = Uri.parse(
+    'https://api.openligadb.de/getbltable/bl1/2026',
+  );
+
+  final http.Client _client;
+  Future<TeamCrestCatalog>? _crestCatalogRequest;
+
+  Future<List<LeagueMatch>> fetchMatches() async {
+    late final http.Response response;
+    try {
+      response = await _client
+          .get(endpoint, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const MatchApiException(
+        'La consulta tardó demasiado. Comprueba tu conexión e inténtalo de nuevo.',
+      );
+    } on SocketException {
+      throw const MatchApiException(
+        'No hay conexión con OpenLigaDB. Revisa internet e inténtalo de nuevo.',
+      );
+    } on http.ClientException {
+      throw const MatchApiException(
+        'No se pudo conectar con OpenLigaDB. Inténtalo de nuevo.',
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw MatchApiException(
+        'OpenLigaDB respondió con el código ${response.statusCode}. Inténtalo de nuevo.',
+      );
+    }
+
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! List) {
+        throw const FormatException('La respuesta no contiene una lista.');
+      }
+      return decoded
+          .whereType<Map>()
+          .map((item) => LeagueMatch.fromJson(Map<String, dynamic>.from(item)))
+          .toList(growable: false);
+    } on FormatException {
+      throw const MatchApiException(
+        'Los datos recibidos no tienen el formato esperado. Inténtalo de nuevo.',
+      );
+    } on TypeError {
+      throw const MatchApiException(
+        'No se pudieron interpretar los datos de OpenLigaDB.',
+      );
+    }
+  }
+
+  Future<TeamCrestCatalog> fetchTeamCrestCatalog() {
+    return _crestCatalogRequest ??= _requestTeamCrestCatalog();
+  }
+
+  Future<TeamCrestCatalog> _requestTeamCrestCatalog() async {
+    try {
+      final response = await _client
+          .get(standingsEndpoint, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        _crestCatalogRequest = null;
+        return TeamCrestCatalog.empty;
+      }
+
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! List) {
+        _crestCatalogRequest = null;
+        return TeamCrestCatalog.empty;
+      }
+      final catalog = TeamCrestCatalog.fromStandings(decoded);
+      if (catalog.byId.isEmpty && catalog.byName.isEmpty) {
+        _crestCatalogRequest = null;
+      }
+      return catalog;
+    } on Object {
+      // Crest data is optional; the match endpoint still provides a fallback URL.
+      _crestCatalogRequest = null;
+      return TeamCrestCatalog.empty;
+    }
+  }
+
+  void dispose() => _client.close();
+}
