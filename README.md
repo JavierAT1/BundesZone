@@ -29,10 +29,12 @@ Las capturas actuales se tomaron de BundesZone en Android. Las rutas son relativ
 | Inicio | ![Inicio](docs/capturas/inicio.png) |
 | Partidos | ![Partidos](docs/capturas/partidos.png) |
 | Clasificación | ![Clasificación](docs/capturas/clasificacion.png) |
+| Detalle del partido: resumen y datos | ![Detalle del partido](docs/capturas/detalle-partido.png) |
+| Detalle del partido: parciales y goles | ![Resultados parciales y goles](docs/capturas/detalle-partido-resultados.png) |
 | Favoritos y configuración: perfil y equipos | ![Favoritos, perfil y equipos](docs/capturas/favoritos-configuracion.png) |
 | Favoritos y configuración: preferencias y restablecimiento | ![Preferencias y restablecimiento del perfil](docs/capturas/favoritos-configuracion-preferencias.png) |
 
-No se encontró una captura real de Detalle de partido. El archivo disponible es solamente el boceto de la propuesta: ![Boceto de Detalle de partido](docs/capturas/detalle-partido.png). Los bocetos originales se conservaron en `docs/capturas/bocetos/`.
+Las dos capturas de Detalle del partido muestran el resumen del encuentro y, en la vista desplazada, los resultados parciales y goles. Los bocetos originales se conservaron en `docs/capturas/bocetos/`.
 
 ## API, tecnologías y bibliotecas
 
