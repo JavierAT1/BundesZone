@@ -53,7 +53,7 @@
 
 - `flutter pub get` completado.
 - `flutter analyze` sin problemas.
-- 13 pruebas automáticas aprobadas en la verificación anterior; la ejecución más reciente de `flutter test` aprobó 18 pruebas.
+- 13 pruebas automáticas aprobadas en la verificación anterior; la ejecución más reciente de `flutter test` aprobó 21 pruebas.
 - `flutter build apk --debug` completado.
 - Las pruebas automatizadas verifican navegación, respuesta ante permiso denegado, copia de la foto al almacenamiento persistente y lectura de la ruta guardada.
 - Las pruebas automatizadas incluyen la programación de recordatorios, exclusión de partidos iniciados o pasados, deduplicación del resultado final y persistencia/cancelación de la preferencia de notificaciones.

@@ -97,6 +97,6 @@ Salida: `build/app/outputs/flutter-apk/app-release.apk`. La configuración actua
 
 ## Identidad Android y validación pendiente
 
-El nombre visible configurado en Android es **BundesZone** (`android:label`). El recurso de ícono que referencia el manifiesto (`@mipmap/ic_launcher`) todavía contiene el ícono Flutter predeterminado y necesita reemplazarse por uno propio antes de considerar completa la identidad visual.
+El nombre visible configurado en Android es **BundesZone** (`android:label`). La aplicación cuenta con un ícono personalizado y un Splash Screen nativo propio, con recursos adaptativos para Android.
 
 Las pruebas manuales registradas cubren la navegación de las cinco pantallas, consultas y recuperación tras modo avión, cámara/galería, permisos de cámara y persistencia de foto y favoritos. La entrega de notificaciones en un dispositivo Android, especialmente con la aplicación cerrada y bajo restricciones de batería, aún necesita validación física.
