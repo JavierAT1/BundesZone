@@ -50,7 +50,9 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
   String? _photoMessage;
   bool _showAppSettings = false;
   bool _notificationsEnabled = false;
-  bool _notificationsBusy = false;
+  bool _notificationsBusy = true;
+  bool _resettingProfile = false;
+  int _profileGeneration = 0;
   String? _notificationMessage;
 
   @override
@@ -80,6 +82,8 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
               'No se pudieron preparar las notificaciones en este dispositivo.',
         );
       }
+    } finally {
+      if (mounted) setState(() => _notificationsBusy = false);
     }
   }
 
@@ -101,15 +105,20 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
   }
 
   Future<void> _restorePhoto() async {
+    final generation = _profileGeneration;
     try {
       var saved = await widget.photoStore.load();
+      if (!mounted || generation != _profileGeneration) return;
       final interruptedPick = await widget.cameraService.retrieveLostImage();
+      if (!mounted || generation != _profileGeneration) return;
       if (interruptedPick != null) {
         saved = await widget.photoStore.save(interruptedPick);
       }
-      if (mounted) setState(() => _photo = saved);
+      if (mounted && generation == _profileGeneration) {
+        setState(() => _photo = saved);
+      }
     } on Object {
-      if (mounted) {
+      if (mounted && generation == _profileGeneration) {
         setState(
           () => _photoMessage = 'No se pudo recuperar la fotografía guardada.',
         );
@@ -118,6 +127,7 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
   }
 
   Future<void> _load() async {
+    final generation = _profileGeneration;
     setState(() {
       _loading = true;
       _error = null;
@@ -126,7 +136,7 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
     final storedFavorites =
         preferences.getStringList(_favoritesKey) ?? const [];
     final storedName = preferences.getString(_userNameKey) ?? '';
-    if (mounted) {
+    if (mounted && generation == _profileGeneration) {
       _nameController.text = storedName;
       _userName = storedName;
     }
@@ -137,14 +147,18 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
         setState(() {
           _teams = standings;
           _crestCatalog = catalog;
-          _favorites = storedFavorites.toSet();
+          if (generation == _profileGeneration) {
+            _favorites = storedFavorites.toSet();
+          }
           _loading = false;
         });
       }
     } on Object catch (error) {
       if (mounted) {
         setState(() {
-          _favorites = storedFavorites.toSet();
+          if (generation == _profileGeneration) {
+            _favorites = storedFavorites.toSet();
+          }
           _error = error is MatchApiException
               ? error.message
               : 'No se pudieron cargar los equipos.';
@@ -172,19 +186,88 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
   void _onNameChanged(String value) {
     setState(() => _userName = value.trim());
     _nameSaveTimer?.cancel();
+    final generation = _profileGeneration;
     _nameSaveTimer = Timer(const Duration(milliseconds: 350), () {
-      unawaited(_persistName(value));
+      unawaited(_persistName(value, generation));
     });
   }
 
-  Future<void> _persistName(String value) async {
+  Future<void> _persistName(String value, [int? generation]) async {
     final preferences = await SharedPreferences.getInstance();
+    if (generation != null && generation != _profileGeneration) return;
     final cleaned = value.trim();
     if (cleaned.isEmpty) {
       await preferences.remove(_userNameKey);
     } else {
       await preferences.setString(_userNameKey, cleaned);
     }
+  }
+
+  Future<void> _resetProfile() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Restablecer perfil'),
+        content: const Text(
+          '¿Deseas restablecer tu perfil? Se eliminarán tu nombre, fotografía y equipos favoritos.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Restablecer'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    _nameSaveTimer?.cancel();
+    _notificationRefreshTimer?.cancel();
+    _profileGeneration++;
+    setState(() => _resettingProfile = true);
+
+    Object? cleanupError;
+    try {
+      await widget.notificationService.resetUserData();
+    } on Object catch (error) {
+      cleanupError = error;
+    }
+    try {
+      await widget.photoStore.clear();
+    } on Object catch (error) {
+      cleanupError ??= error;
+    }
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.remove(_userNameKey);
+      await preferences.remove(_favoritesKey);
+    } on Object catch (error) {
+      cleanupError ??= error;
+    }
+
+    if (!mounted) return;
+    _nameController.clear();
+    setState(() {
+      _userName = '';
+      _photo = null;
+      _favorites.clear();
+      _notificationsEnabled = false;
+      _photoMessage = null;
+      _notificationMessage = null;
+      _showAppSettings = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          cleanupError == null ? 'Perfil restablecido correctamente' : 'Se restableció el perfil, pero no se pudieron cancelar todas las notificaciones.',
+        ),
+      ),
+    );
+    setState(() => _resettingProfile = false);
   }
 
   Future<void> _setNotificationsEnabled(bool enabled) async {
@@ -312,7 +395,7 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
     WidgetsBinding.instance.removeObserver(this);
     _notificationRefreshTimer?.cancel();
     _nameSaveTimer?.cancel();
-    unawaited(_persistName(_nameController.text));
+    unawaited(_persistName(_nameController.text, _profileGeneration));
     _nameController.dispose();
     super.dispose();
   }
@@ -597,6 +680,19 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: _resettingProfile || _notificationsBusy
+                ? null
+                : _resetProfile,
+            icon: _resettingProfile
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.restart_alt),
+            label: const Text('Restablecer perfil'),
           ),
         ],
       ),

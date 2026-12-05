@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 abstract interface class ProfilePhotoStore {
   Future<File?> load();
   Future<File> save(XFile photo);
+  Future<void> clear();
 }
 
 class LocalProfilePhotoStore implements ProfilePhotoStore {
@@ -53,5 +54,23 @@ class LocalProfilePhotoStore implements ProfilePhotoStore {
       if (await oldFile.exists()) await oldFile.delete();
     }
     return saved;
+  }
+
+  @override
+  Future<void> clear() async {
+    final preferences = await _preferencesProvider();
+    await preferences.remove(_key);
+
+    final profileDirectory = Directory(
+      '${(await _supportDirectoryProvider()).path}/profile',
+    );
+    if (!await profileDirectory.exists()) return;
+
+    await for (final entity in profileDirectory.list()) {
+      if (entity is File &&
+          RegExp(r'^profile_[^/\\]+$').hasMatch(entity.uri.pathSegments.last)) {
+        await entity.delete();
+      }
+    }
   }
 }

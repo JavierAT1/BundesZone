@@ -118,6 +118,44 @@ void main() {
       );
     },
   );
+
+  test(
+    'resetting profile cancels alarms and removes notification records',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        FavoriteMatchNotificationService.enabledKey: true,
+        FavoriteMatchNotificationService.favoritesKey: ['FC Bayern München'],
+        'bundeszone.match_notifications.handled_results': ['201'],
+      });
+      final service = FavoriteMatchNotificationService(
+        api: api,
+        gateway: gateway,
+        clock: () => now,
+      );
+      await service.initialize();
+      gateway.pending.addAll([42, 43]);
+
+      await service.resetUserData();
+
+      final preferences = await SharedPreferences.getInstance();
+      expect(service.isEnabled, isFalse);
+      expect(gateway.pending, isEmpty);
+      expect(
+        preferences.containsKey(FavoriteMatchNotificationService.enabledKey),
+        isFalse,
+      );
+      expect(
+        preferences.containsKey(FavoriteMatchNotificationService.favoritesKey),
+        isFalse,
+      );
+      expect(
+        preferences.containsKey(
+          'bundeszone.match_notifications.handled_results',
+        ),
+        isFalse,
+      );
+    },
+  );
 }
 
 Map<String, dynamic> _fixture(

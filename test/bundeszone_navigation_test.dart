@@ -128,6 +128,134 @@ void main() {
     expect(find.textContaining('Se denegó el permiso'), findsOneWidget);
     expect(find.text('Equipos favoritos'), findsOneWidget);
   });
+
+  testWidgets('restablecer perfil cancela sin cambios o limpia los datos', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'bundeszone.profile.user.name': 'Ana',
+      'bundeszone.profile.photo.path': '/private/profile/profile_old.jpg',
+      FavoriteMatchNotificationService.favoritesKey: ['FC Bayern München'],
+      FavoriteMatchNotificationService.enabledKey: true,
+      'bundeszone.match_notifications.handled_results': ['777'],
+    });
+    final service = OpenLigaDbService(
+      client: MockClient((request) async {
+        if (request.url == OpenLigaDbService.standingsEndpoint) {
+          return http.Response(jsonEncode([_standing]), 200);
+        }
+        return http.Response('[]', 200);
+      }),
+    );
+    final photoStore = _PhotoStoreStub();
+    final notificationGateway = _NotificationStub();
+    final notificationService = FavoriteMatchNotificationService(
+      api: service,
+      gateway: notificationGateway,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BundesZoneShell(
+          service: service,
+          cameraService: _CameraStub(),
+          photoStore: photoStore,
+          notificationService: notificationService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Favoritos').last);
+    await tester.pumpAndSettle();
+    notificationGateway.pending.add(92);
+    await tester.scrollUntilVisible(
+      find.text('Restablecer perfil'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    final preferences = await SharedPreferences.getInstance();
+    await tester.tap(find.text('Restablecer perfil'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        '¿Deseas restablecer tu perfil? Se eliminarán tu nombre, fotografía y equipos favoritos.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(preferences.getString('bundeszone.profile.user.name'), 'Ana');
+    expect(
+      preferences.getString('bundeszone.profile.photo.path'),
+      '/private/profile/profile_old.jpg',
+    );
+    expect(
+      preferences.getStringList(FavoriteMatchNotificationService.favoritesKey),
+      ['FC Bayern München'],
+    );
+    expect(
+      preferences.getBool(FavoriteMatchNotificationService.enabledKey),
+      isTrue,
+    );
+    expect(
+      preferences.getStringList(
+        'bundeszone.match_notifications.handled_results',
+      ),
+      ['777'],
+    );
+    expect(photoStore.clearCalls, 0);
+    expect(notificationGateway.cancelled, isEmpty);
+
+    await tester.tap(find.text('Restablecer perfil'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restablecer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Perfil restablecido correctamente'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Tu perfil'),
+      -250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Tu perfil'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Equipos favoritos'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byIcon(Icons.check), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byType(SwitchListTile),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile).first).value,
+      isFalse,
+    );
+    expect(preferences.containsKey('bundeszone.profile.user.name'), isFalse);
+    expect(preferences.containsKey('bundeszone.profile.photo.path'), isFalse);
+    expect(
+      preferences.containsKey(FavoriteMatchNotificationService.favoritesKey),
+      isFalse,
+    );
+    expect(
+      preferences.containsKey(FavoriteMatchNotificationService.enabledKey),
+      isFalse,
+    );
+    expect(
+      preferences.containsKey('bundeszone.match_notifications.handled_results'),
+      isFalse,
+    );
+    expect(photoStore.clearCalls, 1);
+    expect(notificationGateway.cancelled, contains(92));
+    service.dispose();
+  });
 }
 
 final _standing = <String, dynamic>{
@@ -180,19 +308,31 @@ class _CameraStub implements ImageCaptureService {
 }
 
 class _PhotoStoreStub implements ProfilePhotoStore {
+  int clearCalls = 0;
+
   @override
   Future<File?> load() async => null;
   @override
   Future<File> save(XFile photo) async => File(photo.path);
+
+  @override
+  Future<void> clear() async {
+    clearCalls++;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove('bundeszone.profile.photo.path');
+  }
 }
 
 class _NotificationStub implements MatchNotificationGateway {
+  final pending = <int>{};
+  final cancelled = <int>[];
+
   @override
   Future<void> initialize() async {}
   @override
   Future<bool> requestPermission() async => true;
   @override
-  Future<Set<int>> pendingIds() async => {};
+  Future<Set<int>> pendingIds() async => {...pending};
   @override
   Future<void> schedule({
     required int id,
@@ -207,5 +347,8 @@ class _NotificationStub implements MatchNotificationGateway {
     required String body,
   }) async {}
   @override
-  Future<void> cancel(int id) async {}
+  Future<void> cancel(int id) async {
+    cancelled.add(id);
+    pending.remove(id);
+  }
 }

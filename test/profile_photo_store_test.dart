@@ -49,4 +49,24 @@ void main() {
       expect((await store.load())?.path, newSaved.path);
     },
   );
+
+  test(
+    'clearing the profile removes its preference and stored photo files',
+    () async {
+      final picked = File('${root.path}/picked.png')..writeAsBytesSync([3, 4]);
+      final saved = await store.save(XFile(picked.path));
+      expect(await saved.exists(), isTrue);
+
+      await store.clear();
+
+      expect(await store.load(), isNull);
+      expect(await saved.exists(), isFalse);
+      expect(
+        (await SharedPreferences.getInstance()).containsKey(
+          'bundeszone.profile.photo.path',
+        ),
+        isFalse,
+      );
+    },
+  );
 }

@@ -123,6 +123,7 @@ class FavoriteMatchNotificationService {
   final DateTime Function() _clock;
   bool _initialized = false;
   bool _enabled = false;
+  int _generation = 0;
 
   bool get isEnabled => _enabled;
 
@@ -159,8 +160,24 @@ class FavoriteMatchNotificationService {
     if (_enabled) await refresh();
   }
 
+  Future<void> resetUserData() async {
+    final preferences = await _preferencesProvider();
+    _enabled = false;
+    _generation++;
+    await preferences.remove(enabledKey);
+    await preferences.remove(favoritesKey);
+    await preferences.remove(_handledResultsKey);
+
+    await _gateway.initialize();
+    for (final id in await _gateway.pendingIds()) {
+      await _gateway.cancel(id);
+    }
+    _initialized = true;
+  }
+
   Future<void> refresh() async {
     if (!_enabled) return;
+    final generation = _generation;
     try {
       final preferences = await _preferencesProvider();
       final favorites =
@@ -168,6 +185,7 @@ class FavoriteMatchNotificationService {
               .map(_normalizeName)
               .toSet();
       final matches = await api.fetchMatches();
+      if (!_enabled || generation != _generation) return;
       final now = _clock();
 
       final pending = await _gateway.pendingIds();
@@ -190,9 +208,11 @@ class FavoriteMatchNotificationService {
           .map((match) => _reminderId(match.id))
           .toSet();
       for (final id in pending.where((id) => id.isEven)) {
+        if (!_enabled || generation != _generation) return;
         if (!desiredReminderIds.contains(id)) await _gateway.cancel(id);
       }
       for (final entry in reminderMatches.entries) {
+        if (!_enabled || generation != _generation) return;
         final match = entry.key;
         await _gateway.schedule(
           id: _reminderId(match.id),
@@ -203,6 +223,7 @@ class FavoriteMatchNotificationService {
         );
       }
 
+      if (!_enabled || generation != _generation) return;
       await _notifyNewResults(matches, favorites, preferences);
     } on Object {
       // Network or scheduler errors leave existing alarms intact for a later retry.
