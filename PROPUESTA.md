@@ -20,9 +20,13 @@ La aplicación contará con las siguientes cinco pantallas:
 
 ### Boceto de las pantallas
 
-Los bocetos de las cinco pantallas se realizarán en **Figma** y se agregarán a este proyecto como evidencia visual.
+Los bocetos de las cinco pantallas están disponibles en `docs/capturas/` como evidencia visual:
 
-**Estado:** pendiente de elaboración.
+- [Inicio](docs/capturas/inicio.png)
+- [Partidos](docs/capturas/partidos.png)
+- [Clasificación](docs/capturas/clasificacion.png)
+- [Detalle del partido](docs/capturas/detalle-partido.png)
+- [Favoritos y configuración](docs/capturas/favoritos-configuracion.png)
 
 ## 4. API pública y almacenamiento local
 
