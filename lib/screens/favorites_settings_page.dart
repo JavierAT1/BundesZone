@@ -5,42 +5,99 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/league_match.dart';
+import '../models/league_standing.dart';
+import '../models/team_crest_catalog.dart';
+import '../services/favorite_match_notification_service.dart';
 import '../services/image_capture_service.dart';
 import '../services/openliga_db_service.dart';
 import '../services/profile_photo_store.dart';
+import '../widgets/team_crest.dart';
 
 class FavoritesSettingsPage extends StatefulWidget {
   const FavoritesSettingsPage({
     required this.service,
     required this.cameraService,
     required this.photoStore,
+    required this.notificationService,
     super.key,
   });
 
   final OpenLigaDbService service;
   final ImageCaptureService cameraService;
   final ProfilePhotoStore photoStore;
+  final FavoriteMatchNotificationService notificationService;
 
   @override
   State<FavoritesSettingsPage> createState() => _FavoritesSettingsPageState();
 }
 
-class _FavoritesSettingsPageState extends State<FavoritesSettingsPage> {
+class _FavoritesSettingsPageState extends State<FavoritesSettingsPage>
+    with WidgetsBindingObserver {
   static const _favoritesKey = 'bundeszone.favorite.team.names';
-  List<String> _teams = const [];
+  static const _userNameKey = 'bundeszone.profile.user.name';
+  List<LeagueStanding> _teams = const [];
+  TeamCrestCatalog _crestCatalog = TeamCrestCatalog.empty;
   Set<String> _favorites = {};
+  late final TextEditingController _nameController;
+  Timer? _nameSaveTimer;
+  Timer? _notificationRefreshTimer;
+  String _userName = '';
   File? _photo;
   bool _loading = true;
   bool _busy = false;
   String? _error;
   String? _photoMessage;
   bool _showAppSettings = false;
+  bool _notificationsEnabled = false;
+  bool _notificationsBusy = false;
+  String? _notificationMessage;
 
   @override
   void initState() {
     super.initState();
+    _nameController = TextEditingController();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
     unawaited(_restorePhoto());
+    unawaited(_initializeNotifications());
+  }
+
+  Future<void> _initializeNotifications() async {
+    try {
+      await widget.notificationService.initialize();
+      if (mounted) {
+        setState(() {
+          _notificationsEnabled = widget.notificationService.isEnabled;
+          _notificationMessage = null;
+        });
+        _configureNotificationRefresh();
+      }
+    } on Object {
+      if (mounted) {
+        setState(
+          () => _notificationMessage =
+              'No se pudieron preparar las notificaciones en este dispositivo.',
+        );
+      }
+    }
+  }
+
+  void _configureNotificationRefresh() {
+    _notificationRefreshTimer?.cancel();
+    if (_notificationsEnabled) {
+      _notificationRefreshTimer = Timer.periodic(
+        const Duration(minutes: 5),
+        (_) => unawaited(widget.notificationService.refresh()),
+      );
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _notificationsEnabled) {
+      unawaited(widget.notificationService.refresh());
+    }
   }
 
   Future<void> _restorePhoto() async {
@@ -68,17 +125,18 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage> {
     final preferences = await SharedPreferences.getInstance();
     final storedFavorites =
         preferences.getStringList(_favoritesKey) ?? const [];
+    final storedName = preferences.getString(_userNameKey) ?? '';
+    if (mounted) {
+      _nameController.text = storedName;
+      _userName = storedName;
+    }
     try {
-      final matches = await widget.service.fetchMatches();
-      final names = <String>{};
-      for (final match in matches) {
-        names.add(match.homeTeam.name);
-        names.add(match.awayTeam.name);
-      }
-      names.removeWhere((name) => name.trim().isEmpty);
+      final standings = await widget.service.fetchStandings();
+      final catalog = await widget.service.fetchTeamCrestCatalog();
       if (mounted) {
         setState(() {
-          _teams = names.toList()..sort();
+          _teams = standings;
+          _crestCatalog = catalog;
           _favorites = storedFavorites.toSet();
           _loading = false;
         });
@@ -103,10 +161,60 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage> {
     try {
       final preferences = await SharedPreferences.getInstance();
       await preferences.setStringList(_favoritesKey, next.toList()..sort());
+      await widget.notificationService.favoritesChanged();
     } on Object {
       if (mounted) {
         setState(() => _photoMessage = 'No se pudo guardar el favorito.');
       }
+    }
+  }
+
+  void _onNameChanged(String value) {
+    setState(() => _userName = value.trim());
+    _nameSaveTimer?.cancel();
+    _nameSaveTimer = Timer(const Duration(milliseconds: 350), () {
+      unawaited(_persistName(value));
+    });
+  }
+
+  Future<void> _persistName(String value) async {
+    final preferences = await SharedPreferences.getInstance();
+    final cleaned = value.trim();
+    if (cleaned.isEmpty) {
+      await preferences.remove(_userNameKey);
+    } else {
+      await preferences.setString(_userNameKey, cleaned);
+    }
+  }
+
+  Future<void> _setNotificationsEnabled(bool enabled) async {
+    if (_notificationsBusy) return;
+    setState(() {
+      _notificationsBusy = true;
+      _notificationMessage = null;
+    });
+    try {
+      final accepted = await widget.notificationService.setEnabled(enabled);
+      if (!mounted) return;
+      setState(() {
+        _notificationsEnabled = accepted && enabled;
+        _notificationMessage = accepted
+            ? (enabled
+                  ? 'Se actualizaron los recordatorios de tus favoritos.'
+                  : 'Se cancelaron los recordatorios pendientes.')
+            : 'Permite las notificaciones en Android para activarlas.';
+      });
+      _configureNotificationRefresh();
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _notificationsEnabled = widget.notificationService.isEnabled;
+          _notificationMessage = 'No se pudieron actualizar las notificaciones. Inténtalo de nuevo.';
+        });
+        _configureNotificationRefresh();
+      }
+    } finally {
+      if (mounted) setState(() => _notificationsBusy = false);
     }
   }
 
@@ -200,6 +308,16 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage> {
   }
 
   @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _notificationRefreshTimer?.cancel();
+    _nameSaveTimer?.cancel();
+    unawaited(_persistName(_nameController.text));
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Favoritos y configuración')),
     body: SafeArea(
@@ -218,13 +336,47 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage> {
               padding: const EdgeInsets.all(18),
               child: Column(
                 children: [
-                  CircleAvatar(
-                    radius: 58,
-                    backgroundColor: const Color(0xFF263541),
-                    backgroundImage: _photo == null ? null : FileImage(_photo!),
-                    child: _photo == null
-                        ? const Icon(Icons.person_outline, size: 62)
-                        : null,
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 48,
+                        backgroundColor: const Color(0xFF263541),
+                        backgroundImage: _photo == null
+                            ? null
+                            : FileImage(_photo!),
+                        child: _photo == null
+                            ? const Icon(Icons.person_outline, size: 52)
+                            : null,
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _userName.isEmpty ? 'Tu perfil' : _userName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w900),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _nameController,
+                              onChanged: _onNameChanged,
+                              onSubmitted: _persistName,
+                              textCapitalization: TextCapitalization.words,
+                              textInputAction: TextInputAction.done,
+                              decoration: const InputDecoration(
+                                labelText: 'Nombre de usuario',
+                                hintText: 'Escribe tu nombre',
+                                prefixIcon: Icon(Icons.edit_outlined),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -316,16 +468,89 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage> {
               padding: EdgeInsets.all(16),
               child: Text('No hay equipos recibidos de OpenLigaDB todavía.'),
             ),
-          for (final team in _teams)
-            Card(
-              margin: const EdgeInsets.only(top: 8),
-              child: CheckboxListTile(
-                value: _favorites.contains(team),
-                onChanged: (_) => _toggleFavorite(team),
-                title: Text(team),
-                controlAffinity: ListTileControlAffinity.trailing,
-                secondary: const Icon(Icons.shield_outlined),
+          if (_teams.isNotEmpty)
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(top: 12),
+              itemCount: _teams.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 0.78,
               ),
+              itemBuilder: (context, index) {
+                final team = _teams[index];
+                final isSelected = _favorites.contains(team.teamName);
+                final identity = LeagueTeam(
+                  id: team.teamId,
+                  name: team.teamName,
+                  iconUrl: team.iconUrl,
+                );
+                return Material(
+                  color: isSelected
+                      ? const Color(0xFF4A2026)
+                      : const Color(0xFF1B2732),
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => _toggleFavorite(team.teamName),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isSelected
+                              ? const Color(0xFFE30613)
+                              : const Color(0xFF2A3946),
+                          width: isSelected ? 2 : 1,
+                        ),
+                      ),
+                      padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              TeamCrest(
+                                team: identity,
+                                catalog: _crestCatalog,
+                                size: 50,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                team.teamName,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (isSelected)
+                            const Positioned(
+                              top: 0,
+                              right: 0,
+                              child: CircleAvatar(
+                                radius: 11,
+                                backgroundColor: Color(0xFFE30613),
+                                child: Icon(
+                                  Icons.check,
+                                  size: 15,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           const SizedBox(height: 20),
           Text(
@@ -333,11 +558,44 @@ class _FavoritesSettingsPageState extends State<FavoritesSettingsPage> {
             style: Theme.of(context).textTheme.titleLarge
                 ?.copyWith(fontWeight: FontWeight.w900),
           ),
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.notifications_none),
-              title: Text('Notificaciones de partidos'),
-              subtitle: Text('Pendiente de integrar.'),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  value: _notificationsEnabled,
+                  onChanged: _notificationsBusy
+                      ? null
+                      : _setNotificationsEnabled,
+                  title: const Text('Notificaciones de partidos favoritos'),
+                  subtitle: const Text(
+                    'Aviso 30 minutos antes y resultado final.',
+                  ),
+                  secondary: _notificationsBusy
+                      ? const SizedBox.square(
+                          dimension: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.notifications_none),
+                ),
+                if (_notificationMessage != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _notificationMessage!,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 14),
+                  child: Text(
+                    'Los recordatorios se programan en este dispositivo. La detección de resultados requiere que BundesZone vuelva a consultar OpenLigaDB; Android puede retrasar alarmas y limitar comprobaciones en segundo plano.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

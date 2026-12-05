@@ -40,27 +40,15 @@ class MatchCard extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      match.roundName ?? match.leagueName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: const Color(0xFFA9B7C2),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    formatMatchDate(match.kickoff),
-                    style: Theme.of(context).textTheme.labelSmall
-                        ?.copyWith(color: const Color(0xFFA9B7C2)),
-                  ),
-                ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  formatMatchDate(match.kickoff),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: const Color(0xFFA9B7C2)),
+                ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(

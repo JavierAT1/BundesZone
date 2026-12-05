@@ -5,6 +5,13 @@ class TeamCrestCatalog {
 
   static const empty = TeamCrestCatalog();
 
+  static const _knownById = <int, String>{
+    100: 'https://upload.wikimedia.org/wikipedia/commons/f/f7/Hamburger_SV_logo.svg',
+  };
+  static const _knownByName = <String, String>{
+    'hamburger sv': 'https://upload.wikimedia.org/wikipedia/commons/f/f7/Hamburger_SV_logo.svg',
+  };
+
   final Map<int, String> byId;
   final Map<String, String> byName;
 
@@ -39,6 +46,8 @@ class TeamCrestCatalog {
 
   String? resolve(LeagueTeam team) {
     final catalogUrl =
+        (team.id == null ? null : _knownById[team.id]) ??
+        _knownByName[_normalizeTeamName(team.name)] ??
         (team.id == null ? null : byId[team.id]) ??
         byName[_normalizeTeamName(team.name)];
     return normalizeCrestUrl(catalogUrl) ?? normalizeCrestUrl(team.iconUrl);

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:bundeszone/screens/bundeszone_shell.dart';
 import 'package:bundeszone/services/image_capture_service.dart';
+import 'package:bundeszone/services/favorite_match_notification_service.dart';
 import 'package:bundeszone/services/openliga_db_service.dart';
 import 'package:bundeszone/services/profile_photo_store.dart';
 
@@ -19,9 +20,15 @@ void main() {
   testWidgets('navega por Inicio, Partidos, Clasificación y Favoritos', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var standingsRequests = 0;
     final service = OpenLigaDbService(
       client: MockClient((request) async {
         if (request.url == OpenLigaDbService.standingsEndpoint) {
+          standingsRequests++;
           return http.Response(
             jsonEncode([_standing]),
             200,
@@ -43,6 +50,10 @@ void main() {
           service: service,
           cameraService: _CameraStub(),
           photoStore: _PhotoStoreStub(),
+          notificationService: FavoriteMatchNotificationService(
+            api: service,
+            gateway: _NotificationStub(),
+          ),
         ),
       ),
     );
@@ -57,11 +68,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Clasificación'), findsWidgets);
     expect(find.text('FC Bayern München'), findsOneWidget);
+    expect(standingsRequests, 1);
 
     await tester.tap(find.text('Favoritos').last);
     await tester.pumpAndSettle();
     expect(find.text('Fotografía de perfil'), findsOneWidget);
     expect(find.text('Equipos favoritos'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Eduardo');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(
+      (await SharedPreferences.getInstance()).getString(
+        'bundeszone.profile.user.name',
+      ),
+      'Eduardo',
+    );
+
+    await tester.scrollUntilVisible(
+      find.text('FC Bayern München'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('FC Bayern München'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(
+      (await SharedPreferences.getInstance()).getStringList(
+        FavoriteMatchNotificationService.favoritesKey,
+      ),
+      ['FC Bayern München'],
+    );
   });
 
   testWidgets('perfil explica la denegación y mantiene la pantalla activa', (
@@ -77,6 +113,10 @@ void main() {
           service: service,
           cameraService: _CameraStub(permission: CameraPermissionResult.denied),
           photoStore: _PhotoStoreStub(),
+          notificationService: FavoriteMatchNotificationService(
+            api: service,
+            gateway: _NotificationStub(),
+          ),
         ),
       ),
     );
@@ -144,4 +184,28 @@ class _PhotoStoreStub implements ProfilePhotoStore {
   Future<File?> load() async => null;
   @override
   Future<File> save(XFile photo) async => File(photo.path);
+}
+
+class _NotificationStub implements MatchNotificationGateway {
+  @override
+  Future<void> initialize() async {}
+  @override
+  Future<bool> requestPermission() async => true;
+  @override
+  Future<Set<int>> pendingIds() async => {};
+  @override
+  Future<void> schedule({
+    required int id,
+    required DateTime at,
+    required String title,
+    required String body,
+  }) async {}
+  @override
+  Future<void> show({
+    required int id,
+    required String title,
+    required String body,
+  }) async {}
+  @override
+  Future<void> cancel(int id) async {}
 }

@@ -26,13 +26,13 @@ class _StandingsPageState extends State<StandingsPage> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool refresh = false}) async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final table = await widget.service.fetchStandings();
+      final table = await widget.service.fetchStandings(refresh: refresh);
       if (mounted) {
         setState(() {
           _table = table;
@@ -68,7 +68,7 @@ class _StandingsPageState extends State<StandingsPage> {
             )
           : RefreshIndicator(
               color: const Color(0xFFE30613),
-              onRefresh: _load,
+              onRefresh: () => _load(refresh: true),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
@@ -105,7 +105,7 @@ class _TableHead extends StatelessWidget {
     padding: EdgeInsets.fromLTRB(12, 4, 12, 10),
     child: Row(
       children: [
-        SizedBox(width: 25, child: Text('#')),
+        SizedBox(width: 25),
         Expanded(child: Text('EQUIPO')),
         SizedBox(width: 30, child: Text('PJ')),
         SizedBox(width: 48, child: Text('V-E-D')),

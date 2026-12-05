@@ -10,6 +10,8 @@ import 'package:bundeszone/screens/matches_page.dart';
 import 'package:bundeszone/services/openliga_db_service.dart';
 import 'package:bundeszone/screens/match_detail_page.dart';
 import 'package:bundeszone/models/league_match.dart';
+import 'package:bundeszone/models/team_crest_catalog.dart';
+import 'package:bundeszone/screens/standings_page.dart';
 import 'package:bundeszone/widgets/team_crest.dart';
 
 void main() {
@@ -25,6 +27,28 @@ void main() {
     );
 
     expect(find.text('EF'), findsOneWidget);
+  });
+
+  test('resuelve el escudo de Hamburger SV desde el catálogo compartido', () {
+    const team = LeagueTeam(name: 'Hamburger SV', id: 100);
+    expect(
+      TeamCrestCatalog.empty.resolve(team),
+      'https://upload.wikimedia.org/wikipedia/commons/f/f7/Hamburger_SV_logo.svg',
+    );
+  });
+
+  testWidgets('la clasificación conserva posiciones sin mostrar #', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StandingsPage(service: _service((_) async => _response([]))),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('#'), findsNothing);
+    expect(find.text('1'), findsOneWidget);
   });
 
   testWidgets('muestra estado de carga mientras espera la API', (tester) async {
@@ -47,6 +71,7 @@ void main() {
 
     expect(find.text('25 partidos descargados'), findsOneWidget);
     expect(find.text('FC Bayern München'), findsOneWidget);
+    expect(find.text('1. Spieltag'), findsNothing);
     final crest = tester.widget<TeamCrest>(find.byType(TeamCrest).first);
     expect(
       crest.catalog.resolve(crest.team),

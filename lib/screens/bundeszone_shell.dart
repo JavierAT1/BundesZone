@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/openliga_db_service.dart';
 import '../services/profile_photo_store.dart';
 import '../services/image_capture_service.dart';
+import '../services/favorite_match_notification_service.dart';
 import 'favorites_settings_page.dart';
 import 'home_page.dart';
 import 'matches_page.dart';
@@ -13,12 +14,14 @@ class BundesZoneShell extends StatefulWidget {
     this.service,
     this.cameraService,
     this.photoStore,
+    this.notificationService,
     super.key,
   });
 
   final OpenLigaDbService? service;
   final ImageCaptureService? cameraService;
   final ProfilePhotoStore? photoStore;
+  final FavoriteMatchNotificationService? notificationService;
 
   @override
   State<BundesZoneShell> createState() => _BundesZoneShellState();
@@ -31,6 +34,8 @@ class _BundesZoneShellState extends State<BundesZoneShell> {
       widget.cameraService ?? DeviceImageCaptureService();
   late final ProfilePhotoStore _photoStore =
       widget.photoStore ?? LocalProfilePhotoStore();
+  late final FavoriteMatchNotificationService _notificationService =
+      widget.notificationService ?? FavoriteMatchNotificationService(api: _api);
   int _selectedIndex = 0;
 
   @override
@@ -53,6 +58,7 @@ class _BundesZoneShellState extends State<BundesZoneShell> {
         service: _api,
         cameraService: _camera,
         photoStore: _photoStore,
+        notificationService: _notificationService,
       ),
     ];
     return Scaffold(

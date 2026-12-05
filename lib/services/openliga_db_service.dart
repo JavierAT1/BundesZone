@@ -29,6 +29,7 @@ class OpenLigaDbService {
 
   final http.Client _client;
   Future<TeamCrestCatalog>? _crestCatalogRequest;
+  Future<List<dynamic>>? _standingsJsonRequest;
 
   Future<List<LeagueMatch>> fetchMatches() async {
     late final http.Response response;
@@ -80,7 +81,60 @@ class OpenLigaDbService {
     return _crestCatalogRequest ??= _requestTeamCrestCatalog();
   }
 
-  Future<List<LeagueStanding>> fetchStandings() async {
+  Future<List<LeagueStanding>> fetchStandings({bool refresh = false}) async {
+    if (refresh) {
+      _standingsJsonRequest = null;
+      _crestCatalogRequest = null;
+    }
+    try {
+      final decoded = await _getStandingsJson();
+      return [
+        for (var i = 0; i < decoded.length; i++)
+          if (decoded[i] is Map)
+            LeagueStanding.fromJson(
+              Map<String, dynamic>.from(decoded[i] as Map),
+              i,
+            ),
+      ];
+    } on FormatException {
+      throw const MatchApiException(
+        'La clasificación recibida no tiene el formato esperado.',
+      );
+    } on TypeError {
+      throw const MatchApiException(
+        'No se pudo interpretar la clasificación de OpenLigaDB.',
+      );
+    }
+  }
+
+  Future<TeamCrestCatalog> _requestTeamCrestCatalog() async {
+    try {
+      final decoded = await _getStandingsJson();
+      final catalog = TeamCrestCatalog.fromStandings(decoded);
+      if (catalog.byId.isEmpty && catalog.byName.isEmpty) {
+        _crestCatalogRequest = null;
+      }
+      return catalog;
+    } on Object {
+      // Crest data is optional; the match endpoint still provides a fallback URL.
+      _crestCatalogRequest = null;
+      return TeamCrestCatalog.empty;
+    }
+  }
+
+  Future<List<dynamic>> _getStandingsJson() async {
+    final request = _standingsJsonRequest ??= _requestStandingsJson();
+    try {
+      return await request;
+    } on Object {
+      if (identical(_standingsJsonRequest, request)) {
+        _standingsJsonRequest = null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<List<dynamic>> _requestStandingsJson() async {
     late final http.Response response;
     try {
       response = await _client
@@ -107,49 +161,11 @@ class OpenLigaDbService {
       if (decoded is! List) {
         throw const FormatException('La respuesta no es una lista.');
       }
-      return [
-        for (var i = 0; i < decoded.length; i++)
-          if (decoded[i] is Map)
-            LeagueStanding.fromJson(
-              Map<String, dynamic>.from(decoded[i] as Map),
-              i,
-            ),
-      ];
+      return decoded;
     } on FormatException {
       throw const MatchApiException(
         'La clasificación recibida no tiene el formato esperado.',
       );
-    } on TypeError {
-      throw const MatchApiException(
-        'No se pudo interpretar la clasificación de OpenLigaDB.',
-      );
-    }
-  }
-
-  Future<TeamCrestCatalog> _requestTeamCrestCatalog() async {
-    try {
-      final response = await _client
-          .get(standingsEndpoint, headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 20));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        _crestCatalogRequest = null;
-        return TeamCrestCatalog.empty;
-      }
-
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (decoded is! List) {
-        _crestCatalogRequest = null;
-        return TeamCrestCatalog.empty;
-      }
-      final catalog = TeamCrestCatalog.fromStandings(decoded);
-      if (catalog.byId.isEmpty && catalog.byName.isEmpty) {
-        _crestCatalogRequest = null;
-      }
-      return catalog;
-    } on Object {
-      // Crest data is optional; the match endpoint still provides a fallback URL.
-      _crestCatalogRequest = null;
-      return TeamCrestCatalog.empty;
     }
   }
 
